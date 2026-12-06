@@ -10,6 +10,9 @@ import net.minecraft.block.BlockFalling;
 import net.minecraft.block.material.Material;
 import net.minecraft.block.state.IBlockState;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 /**
  * Implementation of LocalMaterial that wraps one of Minecraft's Blocks.
  * 
@@ -135,14 +138,46 @@ public class ForgeMaterialData implements LocalMaterialData
      */
     public static ForgeMaterialData ofMinecraftBlockState(IBlockState blockData)
     {
-        return new ForgeMaterialData(blockData);
+        if (blockData == null)
+        {
+            return new ForgeMaterialData(null);
+        }
+        // Block states are singletons, so one wrapper per state is enough. World generation asks for the material of
+        // every block an ore vein or object touches; reusing the wrapper saves the allocation and, more importantly,
+        // the registry lookups behind getBlockId() and getBlockData() that hashCode() needs.
+        ForgeMaterialData material = INTERNED.get(blockData);
+        if (material == null)
+        {
+            material = new ForgeMaterialData(blockData);
+            ForgeMaterialData existing = INTERNED.putIfAbsent(blockData, material);
+            if (existing != null)
+            {
+                material = existing;
+            }
+        }
+        return material;
     }
 
+    /**
+     * Forgets the wrappers, and with them the block ids they hold. Numeric ids can be remapped when a world is
+     * loaded, so this is called before the server loads its worlds.
+     */
+    static void clearInterned()
+    {
+        INTERNED.clear();
+    }
+
+    private static final Map<IBlockState, ForgeMaterialData> INTERNED = new ConcurrentHashMap<IBlockState, ForgeMaterialData>();
+
     private final IBlockState blockData;
+    private final int blockId;
+    private final byte blockMeta;
 
     private ForgeMaterialData(IBlockState blockData)
     {
         this.blockData = blockData;
+        this.blockId = blockData == null ? 0 : Block.getIdFromBlock(blockData.getBlock());
+        this.blockMeta = blockData == null ? 0 : (byte) blockData.getBlock().getMetaFromState(blockData);
     }
 
     @Override
@@ -173,13 +208,13 @@ public class ForgeMaterialData implements LocalMaterialData
     @Override
     public byte getBlockData()
     {
-        return (byte) this.blockData.getBlock().getMetaFromState(this.blockData);
+        return this.blockMeta;
     }
 
     @Override
     public int getBlockId()
     {
-        return Block.getIdFromBlock(this.blockData.getBlock());
+        return this.blockId;
     }
 
     @Override

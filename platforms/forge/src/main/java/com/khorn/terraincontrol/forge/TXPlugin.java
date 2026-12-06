@@ -14,6 +14,7 @@ import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.common.Mod.EventHandler;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
+import net.minecraftforge.fml.common.event.FMLServerAboutToStartEvent;
 import net.minecraftforge.fml.common.event.FMLServerStartingEvent;
 
 import java.io.File;
@@ -63,6 +64,13 @@ public class TXPlugin
 
         // Register to our own events, so that they can be fired again as Forge events.
         engine.registerEventHandler(new TCToForgeEventConverter(), EventPriority.CANCELABLE);
+    }
+
+    @EventHandler
+    public void serverAboutToStart(FMLServerAboutToStartEvent event)
+    {
+        // Block ids can be remapped to match the save being loaded, so don't carry material ids over from a previous server
+        ForgeMaterialData.clearInterned();
     }
 
     @EventHandler
