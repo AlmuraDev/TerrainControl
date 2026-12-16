@@ -10,7 +10,6 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.Registry;
-import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.SectionPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.ChunkPos;
@@ -38,18 +37,20 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.util.Util;
 import net.minecraft.world.level.LevelHeightAccessor;
-import net.minecraft.world.level.NoiseColumn;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeManager;
-import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.chunk.PalettedContainerFactory;
+import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.NoiseColumn;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
@@ -57,6 +58,7 @@ import net.minecraft.world.level.levelgen.structure.StructureSet;
 import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
+import java.util.function.BiConsumer;
 import java.util.LinkedHashSet;
 import java.util.TreeMap;
 import java.util.Collections;
@@ -172,20 +174,21 @@ public final class TCChunkGenerator extends ChunkGenerator
     }
 
     @Override
-    public CompletableFuture<ChunkAccess> createBiomes(final RandomState randomState, final Blender blender,
-            final StructureManager structureManager, final ChunkAccess protoChunk)
+    public CompletableFuture<ChunkAccess> createNoiseBiomes(final RandomState randomState, final Blender blender, final ProtoChunk protoChunk,
+            final PalettedContainerFactory containerFactory)
     {
-        // The level's own biomes (26.3 would hand the biome source a climate sampler, which does not say which level)
-        final BiomeResolver resolver = this.source.resolverFor(randomState);
+        // The level's own biomes (26.4 would hand the biome source a climate sampler, which does not say which level). 26.4 then
+        // spreads them over each block, as 26.3 did when asked for a block's biome.
+        final NoiseBiomeResolver resolver = this.source.resolverFor(randomState);
         return CompletableFuture.supplyAsync(() -> {
-            protoChunk.fillBiomesFromNoise(resolver);
+            protoChunk.fillNoiseBiomesFromNoise(containerFactory, resolver);
             return protoChunk;
-        }, Util.backgroundExecutor().forName("createBiomes"));
+        }, Util.backgroundExecutor().forName("createNoiseBiomes"));
     }
 
     @Override
     public CompletableFuture<ChunkAccess> buildTerrain(final ChunkAccess chunk, final Blender blender, final RandomState randomState,
-            final StructureManager structureManager, final BiomeManager biomeManager, @Nullable final WorldGenRegion carverBiomeRegion,
+            final StructureManager structureManager, @Nullable final WorldGenRegion carverBiomeRegion,
             final Set<Holder<Biome>> possibleBiomes)
     {
         // On 26.3's background threads, as 26.3's own terrain: each thread has its own terrain generator (NeoForgeWorld), and the
@@ -214,11 +217,11 @@ public final class TCChunkGenerator extends ChunkGenerator
     }
 
     @Override
-    public void createStructures(final RegistryAccess registryAccess, final ChunkGeneratorStructureState state,
+    public CompletableFuture<ChunkAccess> createStructures(final HolderGetter.Provider registryAccess, final ChunkGeneratorStructureState state,
             final StructureManager structureManager, final ChunkAccess centerChunk, final StructureTemplateManager structureTemplateManager,
             final ResourceKey<Level> level)
     {
-        // As 26.3 does, but asking TerrainControl's biome configs where a structure may start
+        // As 26.4 does, but asking TerrainControl's biome configs where a structure may start
         final NeoForgeWorld world = world(state.randomState());
         final ChunkPos sourceChunkPos = centerChunk.getPos();
         this.source.forLevel(state.randomState(), () -> {
@@ -240,7 +243,7 @@ public final class TCChunkGenerator extends ChunkGenerator
                 for (final StructureSet.StructureSelectionEntry structure : structures)
                 {
                     final StructureStart existing = structureManager.getStartForStructure(structure.structure().value(), centerChunk);
-                    if (existing != null && existing.isValid())
+                    if (existing != null)
                     {
                         started = true;
                         break;
@@ -273,16 +276,17 @@ public final class TCChunkGenerator extends ChunkGenerator
                     final Structure structure = selected.structure().value();
                     final StructureStart previous = structureManager.getStartForStructure(structure, centerChunk);
                     // A village as big as the world's VillageSize: laid out by a bigger copy, then saved as the village it is
-                    final Structure sized = TCStructures.sized(world, selected.structure(), registryAccess);
+                    final Structure sized = registryAccess instanceof final HolderLookup.Provider registries
+                            ? TCStructures.sized(world, selected.structure(), registries) : structure;
                     final StructureStart laidOut = sized.generate(selected.structure(), level, registryAccess, this, this.source,
-                            climateSampler, state.randomState(), structureTemplateManager, state.getLevelSeed(), sourceChunkPos,
-                            previous != null ? previous.getReferences() : 0, centerChunk,
+                            climateSampler, state.randomState(), structureTemplateManager, state.getLevelSeed(), sourceChunkPos, centerChunk,
                             biome -> TCStructures.inBiome(world, selected.structure(), biome, groundHere) && (!TCStructures.isMineshaft(selected.structure())
                                     || TCStructures.mineshaftRoll(world, state.getLevelSeed(), sourceChunkPos, world.getBiomeConfig(biome))));
-                    final StructureStart start = sized == structure || !laidOut.isValid() ? laidOut
-                            : new StructureStart(structure, laidOut.getChunkPos(), laidOut.getReferences(), new PiecesContainer(laidOut.getPieces()));
-                    if (start.isValid())
+                    final StructureStart start = sized == structure || laidOut == null ? laidOut
+                            : new StructureStart(structure, laidOut.getChunkPos(), 0, new PiecesContainer(laidOut.getPieces()));
+                    if (start != null)
                     {
+                        start.setReferences(previous != null ? previous.getReferences() : 0);
                         structureManager.setStartForStructure(structure, start, centerChunk);
                         break;
                     }
@@ -291,6 +295,8 @@ public final class TCChunkGenerator extends ChunkGenerator
                 }
             }
         });
+        // Here and now, as 26.3 had it: the structure searches and the ground share this thread's TerrainControl world
+        return CompletableFuture.completedFuture(centerChunk);
     }
 
     /**
@@ -307,9 +313,9 @@ public final class TCChunkGenerator extends ChunkGenerator
     {
         final int x = chunk.getMiddleBlockX();
         final int z = chunk.getMiddleBlockZ();
-        final int surface = getBaseHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, heightAccessor, randomState);
-        final int floor = getBaseHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, heightAccessor, randomState);
-        final BlockState top = getBaseColumn(x, z, heightAccessor, randomState).getBlock(floor - 1);
+        final int surface = getFirstFreeHeight(x, z, Heightmap.Types.WORLD_SURFACE_WG, heightAccessor, randomState);
+        final int floor = getFirstFreeHeight(x, z, Heightmap.Types.OCEAN_FLOOR_WG, heightAccessor, randomState);
+        final BlockState top = baseBlock(x, floor - 1, z, heightAccessor, randomState);
         final boolean sandy = top.is(Blocks.SAND) || top.is(Blocks.RED_SAND) || top.is(Blocks.GRAVEL);
         return new TCStructures.Ground(surface, floor, world.getConfigs().getWorldConfig().waterLevelMax, sandy);
     }
@@ -458,7 +464,7 @@ public final class TCChunkGenerator extends ChunkGenerator
     }
 
     @Override
-    public int getBaseHeight(final int x, final int z, final Heightmap.Types type, final LevelHeightAccessor heightAccessor,
+    public int getFirstFreeHeight(final int x, final int z, final Heightmap.Types type, final LevelHeightAccessor heightAccessor,
             final RandomState randomState)
     {
         final BlockState[] blocks = columnChunk(x, z, heightAccessor, randomState);
@@ -472,17 +478,49 @@ public final class TCChunkGenerator extends ChunkGenerator
         return heightAccessor.getMinY();
     }
 
+    /**
+     * Gets a block of TerrainControl's terrain, before anything is placed on it.
+     *
+     * @param x              The block's x.
+     * @param y              The block's y.
+     * @param z              The block's z.
+     * @param heightAccessor The level's heights.
+     * @param randomState    The level's RandomState.
+     * @return The block; air outside the level's heights.
+     */
+    private BlockState baseBlock(final int x, final int y, final int z, final LevelHeightAccessor heightAccessor, final RandomState randomState)
+    {
+        if (y < heightAccessor.getMinY() || y > heightAccessor.getMaxY())
+        {
+            return Blocks.AIR.defaultBlockState();
+        }
+        final BlockState state = columnChunk(x, z, heightAccessor, randomState)[(y - heightAccessor.getMinY()) * 256 + (z & 15) * 16 + (x & 15)];
+        return state == null ? Blocks.AIR.defaultBlockState() : state;
+    }
+
     @Override
     public NoiseColumn getBaseColumn(final int x, final int z, final LevelHeightAccessor heightAccessor, final RandomState randomState)
     {
+        // 26.4's columns keep only what is solid, what is liquid (and which liquid) and what is air
         final BlockState[] blocks = columnChunk(x, z, heightAccessor, randomState);
-        final BlockState[] column = new BlockState[heightAccessor.getHeight()];
-        for (int i = 0; i < column.length; i++)
+        final int minY = heightAccessor.getMinY();
+        final NoiseColumn column = new NoiseColumn(minY, heightAccessor.getHeight());
+        for (int i = 0; i < heightAccessor.getHeight(); i++)
         {
             final BlockState state = blocks[i * 256 + (z & 15) * 16 + (x & 15)];
-            column[i] = state == null ? Blocks.AIR.defaultBlockState() : state;
+            if (state == null || state.isAir())
+            {
+                continue;
+            }
+            if (state.getBlock() instanceof LiquidBlock)
+            {
+                column.setFluid(minY + i, state);
+            } else
+            {
+                column.setSolid(minY + i);
+            }
         }
-        return new NoiseColumn(heightAccessor.getMinY(), column);
+        return column;
     }
 
     @Override
@@ -504,14 +542,14 @@ public final class TCChunkGenerator extends ChunkGenerator
     }
 
     @Override
-    public void addDebugScreenInfo(final List<String> result, final RandomState randomState, final BlockPos feetPos,
+    public void addDebugScreenInfo(final BiConsumer<String, String> addFact, final RandomState randomState, final BlockPos feetPos,
             final SamplerContext samplerContext)
     {
         final NeoForgeWorld world = this.levels.get(randomState);
         if (world != null)
         {
             final LocalBiome biome = world.getCalculatedBiome(feetPos.getX(), feetPos.getZ());
-            result.add("TerrainControl " + world.getName() + ": " + biome.getName());
+            addFact.accept("TerrainControl " + world.getName(), biome.getName());
         }
     }
 }

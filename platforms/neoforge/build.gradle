@@ -1,4 +1,4 @@
-// TerrainControl for Minecraft 26.3 on NeoForge, as Almura 4.0 runs it
+// TerrainControl for Minecraft 26.4 on NeoForge, as Almura 4.0 runs it
 
 plugins {
     id 'java-library'
@@ -10,7 +10,7 @@ base {
     archivesName = mod_id
 }
 
-description = 'TerrainControl for Minecraft 26.3 on NeoForge'
+description = 'TerrainControl for Minecraft 26.4 on NeoForge'
 
 java {
     toolchain.languageVersion = JavaLanguageVersion.of(java_version)
@@ -35,7 +35,7 @@ dependencies {
     // The generator itself; its classes ride in this jar (see jar below), as they did in the 1.12 Forge jar
     implementation project(':common')
 
-    // Tests run in NeoForge's test environment (see unitTest below), so they see 26.3's real blocks
+    // Tests run in NeoForge's test environment (see unitTest below), so they see 26.4's real blocks
     testImplementation(platform('org.junit:junit-bom:5.11.4'))
     testImplementation('org.junit.jupiter:junit-jupiter')
     testRuntimeOnly('org.junit.platform:junit-platform-launcher')

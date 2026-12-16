@@ -15,6 +15,6 @@ plugins {
 
 rootProject.name = 'TerrainControl'
 
-// common: the generator itself, free of Minecraft; platforms:neoforge: the mod for Minecraft 26.3.
+// common: the generator itself, free of Minecraft; platforms:neoforge: the mod for Minecraft 26.4.
 // The 1.12.2 Forge code waits in legacy/forge and is not part of this build; it is ported into platforms/neoforge piece by piece.
 include 'common', 'platforms:neoforge'

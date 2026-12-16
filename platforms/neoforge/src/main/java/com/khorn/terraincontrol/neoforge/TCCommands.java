@@ -11,6 +11,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.ChatFormatting;
+import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
@@ -50,7 +51,7 @@ public final class TCCommands
     static void register(final CommandDispatcher<CommandSourceStack> dispatcher)
     {
         dispatcher.register(Commands.literal("tc")
-                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
                 .executes(TCCommands::help)
                 .then(Commands.literal("worldinfo").executes(TCCommands::worldInfo))
                 .then(Commands.literal("biome").executes(TCCommands::biome))

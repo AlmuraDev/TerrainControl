@@ -17,7 +17,7 @@ import net.minecraft.resources.RegistryOps;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.levelgen.RandomState;
@@ -129,7 +129,7 @@ public final class TCBiomeSource extends BiomeSource
      * @param randomState The level's RandomState.
      * @return Its biomes.
      */
-    BiomeResolver resolverFor(final RandomState randomState)
+    NoiseBiomeResolver resolverFor(final RandomState randomState)
     {
         final Resolver resolver = randomState == null ? null : this.resolvers.get(randomState);
         if (resolver != null)
@@ -199,13 +199,13 @@ public final class TCBiomeSource extends BiomeSource
     }
 
     @Override
-    public BiomeResolver createResolver(final Climate.Sampler sampler)
+    public NoiseBiomeResolver createResolver(final Climate.Sampler sampler)
     {
         return resolverFor(SEARCHING.get());
     }
 
     /** One level's biomes */
-    private static final class Resolver implements BiomeResolver
+    private static final class Resolver implements NoiseBiomeResolver
     {
         private final NeoForgeWorld world;
         private final Map<Long, Holder<Biome>[]> columns = new ConcurrentHashMap<>();
